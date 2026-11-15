@@ -4,25 +4,25 @@ QES-Winds
 Introduction
 ------------
 
-A new dispersion modeling system based on the well-used FORTRAN-based
-QUIC (Quick Urban and Industrial Complex) dispersion modeling system
-originally developed by the University of Utah and Los Alamos National
-Laboratory :cite:`brown2013quic`, has been under development as
+Quick Environmental Simulation (QES) is a microclimate modeling platform
+for computing three-dimensional environmental scalars in urban areas and
+over complex terrain. It builds on the FORTRAN-based QUIC (Quick Urban
+and Industrial Complex) dispersion modeling system originally developed
+by the University of Utah and Los Alamos National Laboratory
+:cite:`brown2013quic`, and is under active development as a
 collaboration between the University of Utah and the University of
-Minnesota, Duluth. Quick Environmental Simulation (QES) is a
-microclimate simulation platform for computing 3D environmental scalars
-in urban areas and over complex terrain.
+Minnesota Duluth.
 
-The fast-response three-dimensional diagnostic wind model written in
-C++, QES-Winds, is a rapid mass conserving wind-field solver. QES-Winds
-utilizes the concept of dynamic parallelism in CUDA to substantially
-accelerate wind simulations. Figure below shows a high-level flowchart
-for QES-Winds code.
+QES-Winds is the fast-response three-dimensional diagnostic wind model
+within QES. Written in C++ and accelerated with CUDA dynamic
+parallelism, it computes rapid mass-conserving wind fields. The figure
+below summarizes the high-level workflow of the solver.
 
 .. figure:: images/QES_flowchart.png
+   :name: fig:QES_flowchart
    :width: 17cm
 
-   Flowchart for the QES-Winds wind solver
+   **Flowchart of the QES-Winds wind solver.**
 
 Mass Consistent Solver
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -30,57 +30,53 @@ Mass Consistent Solver
 Staggered Grid
 ^^^^^^^^^^^^^^
 
-QES-Winds discretizes the computational domain using a staggered grid as
-shown in figure below.
+QES-Winds discretizes the computational domain on a staggered grid, as
+shown below.
 
 .. figure:: images/staggered_grid_full.png
+   :name: fig:staggered_grid
    :width: 11cm
 
-   Staggered grid representation of the domain and location of each
-   variable.
+   **Staggered grid representation of the domain.** Velocity components
+   are stored at cell faces; Lagrange multipliers and related solver
+   fields are stored at cell centers.
 
-The velocity components (:math:`u`, :math:`v` and :math:`w`) are
-face-centered values and Lagrange multipliers (:math:`\lambda`),
-divergence of the initial wind field (:math:`R`) and solver coefficients
-(:math:`e`, :math:`f`, :math:`g`, :math:`h`, :math:`m` and :math:`n`)
-are cell-centered variables. Because of nature of the finite difference
-method (depending on neighboring cells values), the first and last cells
-in :math:`x` and :math:`y` directions and the last cell in :math:`z`
-direction, are not updated in the solving process (their velocity
-remains as the same as the initial velocity field). For the same reason,
-there is a layer of ghost cells under the bottom surface to make
-velocity calculation in the first layer above the bottom surface
-possible. The values of the Lagrange multipliers for the ghost cells are
-set to the ones for the layer above the bottom surface to create a zero
-gradient for the Lagrange multipliers (boundary condition) as well as
-providing the neighboring cell for the finite difference method.
+The velocity components (:math:`u`, :math:`v`, and :math:`w`) are
+face-centered, while the Lagrange multipliers (:math:`\lambda`), the
+divergence of the initial wind field (:math:`R`), and the solver
+coefficients (:math:`e`, :math:`f`, :math:`g`, :math:`h`, :math:`m`, and
+:math:`n`) are cell-centered. Because the finite-difference scheme
+depends on neighboring cell values, the first and last cells in the
+:math:`x` and :math:`y` directions, and the last cell in the :math:`z`
+direction, are not updated during the solve; their velocities remain
+equal to the initial field. A layer of ghost cells is placed beneath the
+bottom surface so that velocities in the first fluid layer can be
+computed. Lagrange multipliers in the ghost layer are set equal to those
+in the first fluid layer, imposing a zero-gradient boundary condition
+and supplying the required neighbor values for the finite-difference
+stencil.
 
 Poisson Equation
 ^^^^^^^^^^^^^^^^
 
-QES-Winds have mass conserving wind field solvers that rapidly compute
-wind fields using a variational method rather than slower yet more
-physics based solvers that include conservation of momentum
-:cite:`kim2014effects`. While the QES-Winds method uses reduced order
-physics in the numerical solution of urban flow problems, the solutions
-are rapid and compare quite well higher order physics-based models in
+QES-Winds computes mass-conserving wind fields with a variational method
+rather than with slower, momentum-conserving solvers
+:cite:`kim2014effects`. Although the formulation uses reduced-order
+physics, the resulting fields compare well with higher-order models in
 both idealized :cite:`hayati2017comprehensive` and realistic urban
-cities :cite:`neophytou2011inter`. The method minimizes the difference
-between an initial wind field that is specified using empirical
-parameterizations :cite:`singh2008evaluation` and the final wind fields.
-The empirical parameterizations account for complex wind fields around
-buildings such as wake cavities downstream of a building. To obtain a
-quasi-time-averaged velocity field, QES-Winds uses a variational
-analysis technique :cite:`singh2008evaluation`. This method requires the
-solution of a Poisson equation for Lagrange multipliers, :math:`\lambda`
-in the following form:
+settings :cite:`neophytou2011inter`. The method minimizes the difference
+between an empirically parameterized initial wind field
+:cite:`singh2008evaluation` and the final mass-consistent field. Those
+empirical parameterizations represent building-induced features such as
+downstream wake cavities. The variational analysis leads to a Poisson
+equation for the Lagrange multipliers :math:`\lambda`:
 
 .. math::
 
    \label{poisson}
    \frac{\partial^2\lambda}{\partial x^2} + \frac{\partial^2\lambda}{\partial y^2} + (\frac{\alpha_1}{\alpha_2})^2\:  \frac{\partial^2\lambda}{\partial z^2} = R
 
-Where R is divergence of the initial wind field and is defined as:
+where :math:`R` is the divergence of the initial wind field:
 
 .. math::
 
@@ -104,10 +100,9 @@ The final velocity field is updated using Euler-Lagrange equations:
    \label{eu-lag3}
     w = w^0 + \frac{1}{2\,\alpha_2^2\,\Delta z}\,[\lambda_{i,\,j,\,k+1}-\lambda_{i,\,j,\,k}]
 
-The Poisson equation is solved using the Successive Over-Relaxation
-(SOR) method which is a variant of Gauss-Seidel method with faster
-convergence. Applying the SOR scheme to the Poisson equation for
-Lagrange multipliers results in:
+The Poisson equation is solved with Successive Over-Relaxation (SOR), a
+faster-converging variant of the Gauss–Seidel method. Applying SOR to
+the equation for :math:`\lambda` gives:
 
 .. math::
 
@@ -117,31 +112,28 @@ Lagrange multipliers results in:
     & +(1-\omega)\lambda_{i,\,j,\,k}
     \end{split}
 
-Where e,f,g,h,m,n are boundary condition coefficients and A and B are
-domain constants. :math:`\omega = 1.78` is the SOR relaxation factor.
-The boundary condition for solid surfaces is
-(:math:`\frac{\partial \lambda}{\partial n}=0`) and for inlet/outlet
-surfaces it is :math:`\lambda=0`.
+Here :math:`e`, :math:`f`, :math:`g`, :math:`h`, :math:`m`, and
+:math:`n` are boundary-condition coefficients, and :math:`A` and
+:math:`B` are domain constants. The SOR relaxation factor is
+:math:`\omega = 1.78`. Solid surfaces use a Neumann condition
+(:math:`\partial\lambda/\partial n = 0`); inlet and outlet surfaces use
+:math:`\lambda = 0`.
 
 Solver Types
 ^^^^^^^^^^^^
 
-QES-Winds has four options for solving the SOR equation discussed above,
-the first option is to solve the equation on the CPU and the rest use
-the GPU for computations. The GPU solvers are called: the dynamic
-parallel, the global memory and the shared memory. The CPU solver is
-quite rapid, but slow in comparison to the GPU solvers since it is a
-serial solver and does not have parallel computing capabilities,
-especially for large domains. For more information regarding different
-types of solvers available in QES-Winds, read :cite:`Bozorgmehr2021`.
+QES-Winds provides four SOR solvers: one CPU implementation and three
+GPU implementations (dynamic parallelism, global memory, and shared
+memory). The CPU solver is useful for smaller cases, but it is serial
+and becomes slow on large domains relative to the GPU options. Details
+of the solver implementations are given in :cite:`Bozorgmehr2021`.
 
 Parameter Files
 ---------------
 
-The XML parameter file has the following structure, with the XML
-elements corresponding different section of the model. Each of them are
-presented in the sections below (expect <turbParams> which is presented
-in QES-Turb).
+QES-Winds is configured through an XML parameter file. Each top-level
+element maps to a model section described below (except
+``turbParams``, which is documented in QES-Turb).
 
 .. code:: xml
 
@@ -174,18 +166,16 @@ in QES-Turb).
 QES-Winds Domain (simulationParameters)
 ---------------------------------------
 
-The first step in every computational code or package is to define the
-computational domain. The user can define the domain by specifying the
-number of cells in :math:`x`, :math:`y` and :math:`z` directions as well
-as the cell size in each direction in the input file (XML file).
+Every simulation begins by defining the computational domain: the number
+of cells in the :math:`x`, :math:`y`, and :math:`z` directions and the
+corresponding cell sizes in the XML input file.
 
 Basic Parameters
 ~~~~~~~~~~~~~~~~
 
-The domain information (number of cells and cell size) are defined under
-the <simulationParameters> part of the XML file. Following is an example
-of a domain with :math:`2` km by :math:`2` km by :math:`200` m and
-resolution of :math:`2` m by :math:`2` m by :math:`2` m:
+Domain size and resolution are set under ``simulationParameters``. The
+example below defines a :math:`2` km by :math:`2` km by :math:`200` m
+domain at :math:`2` m resolution in each direction:
 
 .. code:: xml
 
@@ -194,42 +184,42 @@ resolution of :math:`2` m by :math:`2` m by :math:`2` m:
        <domain> 1000 1000 100 </domain>
        <!-- Mesh resolution (meters)-->
        <cellSize> 2.0 2.0 2.0 </cellSize>
-       <!-- vertical stretching (0-uniform grid (default), 1-costum grid)-->
-       <verticalStretching> 0 </verticalStretching>   
-       <!-- Number of time steps-->           
-       <totalTimeIncrements> 1 </totalTimeIncrements>          
-       
+       <!-- vertical stretching (0-uniform grid (default), 1-custom grid)-->
+       <verticalStretching> 0 </verticalStretching>
+       <!-- Number of time steps-->
+       <totalTimeIncrements> 1 </totalTimeIncrements>
+
        <!-- ... -->
    </simulationParameters>
 
-Note, <verticalStretching> is currently under development. The last
-parameter lets the user define the number of time instances that need to
-run, assuming the correct number of sensor time steps are define in
-<metParams>. This parameter can be set to 0 to let the program decide
-how many time instances need to be run based on input parameters.
+Note that ``verticalStretching`` is currently under development.
+``totalTimeIncrements`` sets how many time instances are run, assuming
+matching sensor times are provided in ``metParams``. Setting it to
+``0`` lets the program choose the number of time instances from the
+available inputs.
 
 Halo Region
 ~~~~~~~~~~~
 
-If a solid element (building or terrain) overlaps with the QES domain
-boundaries, QES-Winds cannot model the wind field around the element
-correctly. In order to prevent this phenomenon, the user can add buffer
-zones to the sides of the domain when a terrain file or an ESRI
-shapefile is read into the code. Figure below represents how the halo
-region is added to the domain around a Digital Elevation Model (DEM) or
-a shapefile.
+If a building or terrain feature intersects a domain boundary, the near-
+boundary wind field cannot be represented correctly. Buffer zones
+(halos) can be added when a DEM or ESRI shapefile is read so that solid
+features remain inset from the edges. The figure below illustrates the
+halo around a DEM or shapefile extent.
 
 .. figure:: images/domain_halo.png
+   :name: fig:domain_halo
    :width: 11cm
 
-   Representation of halo region around the domain.
+   **Halo region around the QES domain.** Buffer zones are added on
+   each side of a DEM or shapefile so solid features do not coincide
+   with domain boundaries.
 
-In order to define length of the halo zone in :math:`x` and :math:`y`
-direction, the user can use <halox> and <haloy> under
-<simulationParameters>. When the halo zone is defined, the length of the
-domain (:math:`nx*dx`) and (:math:`ny*dy`), should be greater than or
-equal to length of the DEM or shapefile in each direction plus twice the
-length of the halo in :math:`x` and :math:`y` directions, respectively.
+Halo lengths in the :math:`x` and :math:`y` directions are set with
+``halo_x`` and ``halo_y`` under ``simulationParameters``. The domain
+extents (:math:`nx\cdot dx` and :math:`ny\cdot dy`) must be at least as
+large as the DEM or shapefile extent plus twice the corresponding halo
+length.
 
 .. code:: xml
 
@@ -245,45 +235,36 @@ length of the halo in :math:`x` and :math:`y` directions, respectively.
 Digital Elevation Model (DEM)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The current version of QES-Winds has been written to allow commonly
-available terrain and building geometry datasets to be used for
-simulations. In this section, various input file formats for QES-Winds
-will be covered.
+QES-Winds is designed to ingest commonly available terrain and building
+geometry datasets. This section describes DEM-based terrain input.
 
 Terrain Features
 ^^^^^^^^^^^^^^^^
 
 Using the Geospatial Data Abstraction Library (GDAL;
-https://www.gdal.org), we are able to load geo-referenced datasets of
-terrain so that the simulations can include the effects of hills,
-valleys, and mountains. In the current version of the code, we can load
-Digital Elevation Model (DEM) files for different physical locations.
+https://www.gdal.org), QES-Winds loads georeferenced terrain so that
+simulations can include hills, valleys, and mountains through Digital
+Elevation Model (DEM) files.
 
-Using the Digital Elevation Model (DEM) file loaders in our code base,
-we have loaded and tested multiple different terrain data sets. As a
-first test, we loaded a DEM of Askervein Hill. This is an isolated hill
-in Scotland where field experiments have been conducted and data for
-testing and evaluation exists
-(:cite:`taylor1987askervein,mickle1988askervein`). The simulation with
-Askervein Hill was run without any complex terrain flow
-parameterizations. The Askervein Hill dataset is :math:`6023.43` m by
-:math:`6023.43` m. The hill height is approximately :math:`124` m tall.
-Figure below indicates the cell type contour for the Askervin hill test
-case in a vertical plane at :math:`y = 3000` m (part (a)), and a
-horizontal plane at :math:`z=20` m (part (b)). These plots show the
-ability of QES-Winds to read in and process DEM files. The cell type
-value :math:`1` (blue) represents the air cells while value :math:`2`
-(red) indicates the terrain cells.
+As an example, a DEM of Askervein Hill—an isolated hill in Scotland with
+available field measurements
+:cite:`taylor1987askervein,mickle1988askervein`—was loaded without
+complex-terrain flow parameterizations. The dataset spans
+:math:`6023.43` m by :math:`6023.43` m, and the hill is approximately
+:math:`124` m tall. The figure below shows cell-type contours for this
+case and demonstrates DEM ingestion and processing. Cell type
+:math:`1` (blue) denotes fluid cells and :math:`2` (red) denotes terrain
+cells.
 
 .. figure:: images/askervein.png
+   :name: fig:askervein
 
-   Cell type contour for the Askervin hill test case in a (a) vertical
-   plane at :math:`y=3000` m, (b) horizontal plane at :math:`z=20` m.
-   The cell type value :math:`1` (blue) represents the air cells while
-   value :math:`2` (red) indicates the terrain cells.
+   **Askervein Hill DEM cell types.** (a) Vertical plane at
+   :math:`y=3000` m. (b) Horizontal plane at :math:`z=20` m. Blue
+   (:math:`1`) marks air cells; red (:math:`2`) marks terrain cells.
 
-The user can define the address to the DEM using <DEM> variable under
-the <simulationParameters> part in the XML file:
+The DEM path is set with the ``DEM`` element under
+``simulationParameters``:
 
 .. code:: xml
 
@@ -297,26 +278,22 @@ the <simulationParameters> part in the XML file:
 Process Part of DEM
 ^^^^^^^^^^^^^^^^^^^
 
-In some cases, user wants to load a giant DEM but only process part of
-the file. This is possible in QES-Winds by defining the origin of QES
-domain inside the DEM borders and the size of the QES domain. Figure
-below shows a schematic of how the QES domain can be defined inside a
-DEM file and only process that part.
+Large DEM files can be ingested while processing only a subdomain. The
+user places the QES-domain origin inside the DEM extent and sets the QES
+domain size accordingly. The schematic below shows this relationship.
 
 .. figure:: images/DEM_cut.png
+   :name: fig:DEM_cut
    :width: 13cm
 
-   Schematic of how the QES domain can be defined inside a DEM file and
-   only process that part.
+   **Subdomain extraction from a DEM.** The QES domain origin and size
+   select the portion of the DEM that is processed.
 
-There are two options to determine the location of the origin of QES
-domain inside the DEM borders:
+Two options locate the QES-domain origin inside the DEM:
 
-#. Specifying the distance of the QES origin with respect to bottom left
-   corner of the DEM file. This can be done by setting the value of
-   <originFlag> to :math:`0` and defining distances (in meters) in
-   :math:`x` and :math:`y` directions using <DEMDistancex> and
-   <DEMDistancey>, respectively.
+#. DEM-relative offsets from the bottom-left corner of the DEM file.
+   Set ``originFlag`` to :math:`0` and provide distances (m) with
+   ``DEMDistancex`` and ``DEMDistancey``.
 
    .. code:: xml
 
@@ -331,10 +308,8 @@ domain inside the DEM borders:
           <!-- ... -->
       </simulationParameters>
 
-#. Defining the location of the QES domain origin in the Universal
-   Transverse Mercator (UTM) coordinates by setting the value of
-   <originFlag> to :math:`1` and determining <UTMx> and <UTMy> of the
-   origin in :math:`x` and :math:`y` directions, respectively.
+#. Universal Transverse Mercator (UTM) coordinates. Set ``originFlag``
+   to :math:`1` and specify the origin with ``UTMx`` and ``UTMy``.
 
    .. code:: xml
 
@@ -352,13 +327,11 @@ domain inside the DEM borders:
 Initial Wind Field (metParams)
 ------------------------------
 
-QES-Winds can read a single or multiple sensors for a specific test
-case. In this context, sensor means the velocity magnitude and direction
-at a single point or a single velocity profile to initialize the wind
-field. If there is only the wind velocity and direction at a single
-point, the user should specify what type of velocity profile they want
-to build from the measurement. There are three options available for the
-type of profile:
+QES-Winds initializes the wind field from one or more sensors. Here a
+sensor is a measured wind speed and direction at a point, or a full
+vertical profile. When only a single-height measurement is available,
+the user selects the profile type used to construct the vertical
+distribution. Three analytical profile options are available:
 
 #. a logarithmic profile :cite:`favaloro2008toward`:
 
@@ -390,44 +363,39 @@ type of profile:
       \frac{u_*}{\kappa}\cdot \ln(\frac{z-d}{z_0}) & \text{if } z > H.
       \end{cases}
 
-   Here the profile is separated into two parts: below and above the
-   canopy height :math:`H`. The method uses the reference velocity
-   :math:`u_{ref}` is the measured velocity at measured height
-   :math:`z_{ref}` and the attenuation coefficient :math:`\alpha` to
-   calculate, via bisection, the zero plane displacement height
-   :math:`d`, the velocity at the canopy top :math:`u_H`, and the
-   friction velocity :math:`u_*`. The lower portion of the urban canopy
-   profile is calculated as an exponential reaching the velocity at the
-   canopy top :math:`u_H`, and the upper portion of the urban canopy is
-   a logarithmic profile using the computed :math:`u_*` and :math:`d`,
-   with :math:`\kappa \sim 0.4` the von Karman constant.
+   The profile is split at canopy height :math:`H`. Using the reference
+   speed :math:`u_{ref}` at height :math:`z_{ref}` and the attenuation
+   coefficient :math:`\alpha`, a bisection procedure determines the zero-
+   plane displacement :math:`d`, the canopy-top speed :math:`u_H`, and
+   the friction velocity :math:`u_*`. Below :math:`H` the profile is
+   exponential and matches :math:`u_H` at the canopy top; above :math:`H`
+   it is logarithmic in :math:`u_*` and :math:`d`, with von Kármán
+   constant :math:`\kappa \sim 0.4`.
 
-Figure below shows velocity profiles of used for the initial velocity
-field using each of the scheme presented above.
+The figure below compares the three analytical profiles used to build
+the initial wind field.
 
 .. figure:: images/VelocityProfiles.png
+   :name: fig:VelocityProfiles
 
-   Velocity profiles created using (1) logarithmic profile, (2) power
-   law profile, and (3) urban canopy profile.
+   **Initial-profile options.** (1) Logarithmic. (2) Power law. (3)
+   Urban canopy.
 
-If there is only one sensor available in the computational domain, the
-code will extend the profile for that sensor uniformly to the whole
-domain. On the occasion of multiple sensors, QES-Winds utilizes a
-two-dimensional Barnes interpolation scheme
-:cite:`koch1983interactive,booth2012validation` to interpolate velocity
-components at each cell height of the domain based on the weighted
-distance from each sensor.
+With a single sensor, that profile is applied uniformly across the
+domain. With multiple sensors, QES-Winds uses a two-dimensional Barnes
+interpolation scheme :cite:`koch1983interactive,booth2012validation` to
+blend velocity components at each height from distance-weighted sensor
+contributions.
 
 .. _`sec:sensor_xml`:
 
 XML Setup
 ~~~~~~~~~
 
-There are two options available for defining sensor information:
+Sensor information can be supplied in two ways:
 
-#. The user can define all information required for creating a sensor by
-   using the <sensor> variable inside the <metParams> section of the XML
-   file. An example of this section is presented below:
+#. Inline sensors under ``metParams``, each enclosed in a ``sensor``
+   block. An example is:
 
    .. code:: xml
 
@@ -456,12 +424,9 @@ There are two options available for defining sensor information:
           </sensor>
       </metParams>    
 
-   In that case, multiple sensors can be defined in this section, each
-   added using <sensor>...</sensor>.
+   Multiple sensors may be listed, each in its own ``sensor`` block.
 
-#. The user can put all the sensor information in a separate XML file
-   and define the address to the location of the sensor file using the
-   <sensorName> variable.
+#. External sensor files. Point to each file with ``sensorName``:
 
    .. code:: xml
 
@@ -498,13 +463,12 @@ There are two options available for defining sensor information:
           <!-- ... -->
       </sensor>
 
-   In that case, multiple sensors can be defined each in their separate
-   XML file.
+   Multiple sensors may each use a separate XML file.
 
-The first part of the sensor information is the location of the sensor
-in domain. There are three options for it:
+Sensor location is specified next. Three coordinate systems are
+supported:
 
-#. define the location in local coordinates of the QES domain.
+#. Local QES-domain coordinates.
 
    .. code:: xml
 
@@ -519,7 +483,7 @@ in domain. There are three options for it:
           <!-- ... -->
       </sensor>
 
-#. The user can define the location in the UTM coordinates.
+#. UTM coordinates.
 
    .. code:: xml
 
@@ -536,8 +500,7 @@ in domain. There are three options for it:
           <!-- ... -->
       </sensor>
 
-   In this case, user also needs to define the origin of computational
-   domain in the UTM coordinates.
+   The computational-domain origin must also be defined in UTM:
 
    .. code:: xml
 
@@ -550,24 +513,22 @@ in domain. There are three options for it:
           <UTMZone> 14 </UTMZone>
       </simulationParameters>
 
-#. The user can define the location in Latitude and Longitude
-   coordinates.
+#. Latitude and longitude.
 
    .. code:: xml
 
       <sensor>
           <!-- Sensor site coordinate system (1=QES (default), 2=UTM, 3=Lat/Lon) -->
           <site_coord_flag> 3 </site_coord_flag>
-          <!-- x components of site coordinate in Latitude -->
+          <!-- Latitude of the sensor site -->
           <site_lat> 35.46270 </site_lat>
-          <!-- y components of site coordinate in Longitude -->
-          <site_lat> -97.52130 </site_lat>
+          <!-- Longitude of the sensor site -->
+          <site_lon> -97.52130 </site_lon>
           
           <!-- ... -->
       </sensor>
 
-   In this case, user also needs to define the origin of computational
-   domain in the UTM coordinates.
+   As with UTM sensors, the domain origin must be specified in UTM:
 
    .. code:: xml
 
@@ -580,17 +541,14 @@ in domain. There are three options for it:
           <UTMZone> 14 </UTMZone>
       </simulationParameters>
 
-The second part of sensor definition is choosing type of profile for
-different time steps, if applicable. The <timeSeries> variable is
-designed to define type of sensor profile in the sensor section for
-several time steps. There are four options for the input profile in
-QES-Winds:
+Profile type is chosen per time step inside ``timeSeries``. Four input
+profiles are available:
 
 #. Logarithmic velocity profile:
 
    .. code:: xml
 
-      <!-- Start of timestep informastion for a sensor -->
+      <!-- Start of timestep information for a sensor -->
       <timeSeries>
           <!-- time of the current data input -->
           <timeStamp>2003-07-23T23:00:00</timeStamp>      
@@ -612,7 +570,7 @@ QES-Winds:
 
    .. code:: xml
 
-      <!-- Start of timestep informastion for a sensor -->
+      <!-- Start of timestep information for a sensor -->
       <timeSeries>
           <!-- time of the current data input -->
           <timeStamp>2003-07-23T23:00:00</timeStamp>  
@@ -634,7 +592,7 @@ QES-Winds:
 
    .. code:: xml
 
-      <!-- Start of timestep informastion for a sensor -->
+      <!-- Start of timestep information for a sensor -->
       <timeSeries>
           <!-- time of the current data input -->
           <timeStamp>2003-07-23T23:00:00</timeStamp>  
@@ -695,16 +653,13 @@ QES-Winds:
 Building Parameters (buildingsParams)
 -------------------------------------
 
-QES-Winds only conserves mass and no momentum equation is solved. As a
-result, the solution is a potential-flow solution (no shear effects). In
-order to add shear effects to our solution, empirical parameterizations
-are needed. These parameterizations are designed using results of
-experiments and computational simulations (e.g.
-:cite:`singh2008evaluation,brown2013quic`). Buildings are the most
-important elements in urban areas. There are several parameterizations
-developed for different areas around the building. This section covers
-available parameterizations in QES-Winds along with their effects on the
-wind field.
+QES-Winds solves only a mass-conservation problem, so the unmodified
+solution behaves like a potential flow and lacks shear-driven features.
+Empirical building parameterizations, based on experiments and higher-
+order simulations :cite:`singh2008evaluation,brown2013quic`, are
+therefore applied to regions around buildings (upwind cavities, wakes,
+street canyons, rooftops, and sidewalls). This section summarizes those
+options and their effect on the wind field.
 
 .. code:: xml
 
@@ -739,42 +694,32 @@ wind field.
 Automated City Building
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-A new shapefile reader function has been added to QES-Winds, which
-provides the capacity to load the ESRI shapefiles using GDAL (Geospatial
-Data Abstraction Library) libraries. After the building footprints and
-heights are loaded from ESRI shapefiles, QES-Winds creates polygon
-buildings and applies appropriate parameterization to them. Figure below
-shows an example ESRI shapefile can be read into QES-Winds, Central
-Business District (CBD) of Oklahoma City shapefile, subject to JU2003
-experimental campaign :cite:`allwine2006joint`, plotted using the freely
-available software QGIS (https://qgis.org).
+QES-Winds can load ESRI shapefiles through GDAL. After footprints and
+heights are read, polygon buildings are created and the selected
+parameterizations are applied. The figure below shows the Oklahoma City
+Central Business District (CBD) shapefile from the JU2003 campaign
+:cite:`allwine2006joint`, visualized in QGIS (https://qgis.org).
 
 .. figure:: images/OKC.png
+   :name: fig:OKC_shp
    :width: 11cm
 
-   Central Business District (CBD) of Oklahoma City shapefile, subject
-   to JU2003 experimental campaign, plotted
-   using the freely available software QGIS.
+   **Oklahoma City CBD building shapefile** from the JU2003 campaign
+   :cite:`allwine2006joint`, plotted in QGIS.
 
-The cell type contour for the Oklahoma City test case in a horizontal
-plane at :math:`z=3` m is shown in Figure below. This plot indicates the
-ability of QES-Winds to read in and process ESRI shapefiles. The cell
-type value :math:`0` (blue) represents the building cells while value
-:math:`1` (red) indicates the air cells.
+The corresponding QES cell-type field at :math:`z=3` m confirms shapefile
+ingestion. Cell type :math:`0` (blue) marks building cells and
+:math:`1` (red) marks air cells.
 
 .. figure:: images/oklahoma_z_3_icell.png
+   :name: fig:OKC_icell
    :width: 11cm
 
-   Cell type contour for the Oklahoma City test case in a horizontal
-   plane at :math:`z=3` m. The cell type value :math:`0` (blue)
-   represents the building cells while value :math:`1` (red) indicates
-   the air cells.
+   **Oklahoma City cell types** in a horizontal plane at :math:`z=3` m.
+   Blue (:math:`0`) denotes buildings; red (:math:`1`) denotes air.
 
-The user can define the address to the shapefile using <SHP> variable as
-well as the name of the shapefile using the <SHPBuildingLayer> and the
-correlation factor between the height field of the shapefile and the
-actual height of the buildings using the <heightFactor> under
-<simulationParameters> part in the XML file:
+The shapefile path, building layer name, and optional height scaling are
+set under ``buildingsParams``:
 
 .. code:: xml
 
@@ -793,18 +738,13 @@ actual height of the buildings using the <heightFactor> under
 Import Building From XML
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Instead of reading in a ESRI shapefile, the user can import building
-information manually through the XML file. This can be done by using the
-<buildings> section of the XML file. The only option available for now
-is the rectangular building. Information required for defining a
-rectangular building are height, base height, length, width, location of
-the closest corner to the origin of domain and building rotational
-angle. Following is an example of a rectangular building with :math:`40`
-m as height, :math:`0` m as base height, :math:`20` m as length and
-width, closest corner to the origin located at :math:`90` m in :math:`x`
-and :math:`y` directions, and :math:`0^{\circ}` as rotation angle with
-respect to the North-South line. Also, :math:`0.01` m is defined as the
-surface roughness for all the building walls.
+Buildings can also be defined directly in the XML file instead of through
+a shapefile. Rectangular buildings are currently supported. Required
+inputs are height, base height, length, width, the corner closest to the
+domain origin, and the rotation angle. The example below places a
+:math:`40` m tall, :math:`20` m by :math:`20` m building with base height
+:math:`0` m, corner at :math:`(90,90)` m, and :math:`0^{\circ}` rotation
+relative to north–south. Wall roughness is set to :math:`0.01` m.
 
 .. code:: xml
 
@@ -826,17 +766,15 @@ surface roughness for all the building walls.
 Upwind Cavity
 ~~~~~~~~~~~~~
 
-Upwind cavity as described in
-:cite:`nelson20085,bagal2004improved,gowardhan2010evaluation` is the
-parameterization representing upwind and stagnation effects of the
-building on the fluid flow. There are three options available for this
-type of parameterization in QES-Winds.
+The upwind-cavity parameterization represents stagnation and
+displacement upstream of a building
+:cite:`nelson20085,bagal2004improved,gowardhan2010evaluation`. QES-Winds
+offers three variants.
 
-The first option based on the parameterization proposed by Röckle
-:cite:`rockle1990bestimmung` and later Kaplan and Dinar
-:cite:`kaplan1996lagrangian`. They defined an ellipsoid to represent
-what they call is the displacement zone in front of the building. The
-length of the displacement zone, :math:`L_F`, is defined by:
+The first follows Röckle :cite:`rockle1990bestimmung` and Kaplan and
+Dinar :cite:`kaplan1996lagrangian`. An ellipsoid defines the
+displacement zone ahead of the building. Its streamwise length
+:math:`L_F` is:
 
 .. math::
 
@@ -850,121 +788,72 @@ The shape of the ellipsoid is estimated by:
    \frac{X^{2}}{L_F^{2}\left(1-(Z / 0.6 H)^{2}\right)}+\frac{Y^{2}}{W^{2}}=1
    \label{eq:upwind}
 
-where :math:`L`, :math:`H` and :math:`W` are length, width and height of
-the building, receptively.Finally, the initial velocity components in
-the displacement zone are set to zero.
-
-Part (a) of figures below show cell type contour to represent the area
-of effect of the Röckle upwind cavity parameterization in a vertical
-plane at :math:`y=100` m and a horizontal plane at :math:`z=5` m,
-respectively. The upwind parameterizations is applied to a rectangular
-building with the initial guess field is constructed using a single
-sensor with logarithmic profile. Parts (b) and (c) of figures below
-indicate velocity magnitude contour with overlaying velocity vectors of
-initial (part (b)) and final (part(c)) velocity fields in a vertical
-plane at :math:`y=100` m and a horizontal plane at :math:`z=5` m,
-respectively.
+where :math:`L`, :math:`H`, and :math:`W` are the building length, height,
+and width, respectively. Velocities inside the displacement zone are set
+to zero. The figures below show the Röckle upwind region and the
+resulting initial and final fields for a rectangular building whose
+initial guess uses a single logarithmic sensor.
 
 .. figure:: images/upwind_y_100_1.png
+   :name: fig:upwind_rockle_y
 
-   (a) Cell type contour to show the area of effect of the Röckle upwind
-   cavity parameterization in a vertical plane at :math:`y=100` m.
-   Velocity magnitude contour with overlaying velocity vectors of (b)
-   initial velocity field and (c) final velocity field, in a vertical
-   plane at :math:`y=100` m.
+   **Röckle upwind cavity** in a vertical plane at :math:`y=100` m.
+   (a) Region of influence. (b) Initial velocity. (c) Final velocity.
 
 .. figure:: images/upwind_z_5_1.png
+   :name: fig:upwind_rockle_z
 
-   (a) Cell type contour to show the area of effect of the Röckle upwind
-   cavity parameterization in a horizontal plane at :math:`z=5` m.
-   Velocity magnitude contour with overlaying velocity vectors of (b)
-   initial velocity field and (c) final velocity field, in a horizontal
-   plane at :math:`z=5` m.
+   **Röckle upwind cavity** in a horizontal plane at :math:`z=5` m.
+   (a) Region of influence. (b) Initial velocity. (c) Final velocity.
 
-The second option is called the Modified Vortex Parameterization (MVP)
-and created by Bagal et al. :cite:`bagal2004improved`. In this
-parameterization, the length of the displacement zone, :math:`L_F`, is
-calculated by equation below. The MVP parameterization defines two
-ellipsoids instead of one: In the outer ellipsoid, velocities are
-reduced to :math:`40\%` of their initial values while in the inner
-region, velocity components are set to zero :cite:`nelson20085`. Both
-ellipsoids are extended to :math:`0.6` of the building height.
+The second option is the Modified Vortex Parameterization (MVP) of Bagal
+et al. :cite:`bagal2004improved`. The displacement length :math:`L_F`
+uses the expression below. MVP defines two nested ellipsoids: velocities
+are reduced to :math:`40\%` of their initial values in the outer ellipsoid
+and set to zero in the inner region :cite:`nelson20085`. Both ellipsoids
+extend to :math:`0.6` of the building height.
 
 .. math::
 
    \frac{L_F}{H}=\frac{1.5(W / H)}{1+0.8 W / H}
    \label{eq:lf_MVP}
 
-where :math:`L`, :math:`H` and :math:`W` are length, width and height of
-the building, receptively.
-
-Part (a) of figures below show cell type contour to represent the area
-of effect of the MVP upwind cavity parameterization in a vertical plane
-at :math:`y=100` m and a horizontal plane at :math:`z=5` m,
-respectively. The upwind parameterizations is applied to a rectangular
-building with the initial guess field is constructed using a single
-sensor with logarithmic profile. Parts (b) and (c) of the figures below
-indicate velocity magnitude contour with overlaying velocity vectors of
-initial (part (b)) and final (part(c)) velocity fields in a vertical
-plane at :math:`y=100` m and a horizontal plane at :math:`z=5` m,
-respectively.
+where :math:`L`, :math:`H`, and :math:`W` are the building length, height,
+and width, respectively. Example MVP fields are shown below.
 
 .. figure:: images/upwind_y_100_2.png
+   :name: fig:upwind_mvp_y
 
-   (a) Cell type contour to show the area of effect of the MVP upwind
-   cavity parameterization in a vertical plane at :math:`y=100` m.
-   Velocity magnitude contour with overlaying velocity vectors of (b)
-   initial velocity field and (c) final velocity field, in a vertical
-   plane at :math:`y=100` m.
+   **MVP upwind cavity** in a vertical plane at :math:`y=100` m. (a)
+   Region of influence. (b) Initial velocity. (c) Final velocity.
 
 .. figure:: images/upwind_z_5_2.png
+   :name: fig:upwind_mvp_z
 
-   (a) Cell type contour to show the area of effect of the MVP upwind
-   cavity parameterization in a horizontal plane at :math:`z=5` m.
-   Velocity magnitude contour with overlaying velocity vectors of (b)
-   initial velocity field and (c) final velocity field, in a horizontal
-   plane at :math:`z=5` m.
+   **MVP upwind cavity** in a horizontal plane at :math:`z=5` m. (a)
+   Region of influence. (b) Initial velocity. (c) Final velocity.
 
-The third option is called the high-rise MVP algorithm (HMVP) and is
-designed to address the shortcomings of the previous models when it
-comes to tall buildings :cite:`nelson20085`. The length of the
-displacement zone :math:`L_F` is calculated using the equation presented
-above. The HMVP algorithm creates two ellipsoids with the difference
-that the inner region only extends to :math:`60\%` of the minimum of
-building height and building width. In addition, the algorithm linearly
-reduces the velocities in the outer region from their upwind values at
-the outer surface to :math:`40\%` of the initial values on the inner
-region.
-
-Part (a) of figures below show cell type contour to represent the area
-of effect of the HMVP upwind cavity parameterization in a vertical plane
-at :math:`y=100` m and a horizontal plane at :math:`z=5` m,
-respectively. The upwind parameterization is applied to a rectangular
-building with the initial guess field is constructed using a single
-sensor with logarithmic profile. Parts (b) and (c) of the figure below
-indicate velocity magnitude contour with overlaying velocity vectors of
-initial (part (b)) and final (part(c)) velocity fields in a vertical
-plane at :math:`y=100` m and a horizontal plane at :math:`z=5` m,
-respectively.
+The third option is the high-rise MVP algorithm (HMVP), intended for tall
+buildings :cite:`nelson20085`. :math:`L_F` uses the MVP expression
+above. HMVP again uses two ellipsoids, but the inner region extends only
+to :math:`60\%` of the minimum of building height and width. In the
+outer region, velocities decrease linearly from their upwind values at
+the outer surface to :math:`40\%` of the initial values at the inner
+surface. Example HMVP fields are shown below.
 
 .. figure:: images/upwind_y_100_3.png
+   :name: fig:upwind_hmvp_y
 
-   (a) Cell type contour to show the area of effect for the HMVP upwind
-   cavity parameterization in a vertical plane at :math:`y=100` m.
-   Velocity magnitude contour with overlaying velocity vectors of (b)
-   initial velocity field and (c) final velocity field, in a vertical
-   plane at :math:`y=100` m.
+   **HMVP upwind cavity** in a vertical plane at :math:`y=100` m. (a)
+   Region of influence. (b) Initial velocity. (c) Final velocity.
 
 .. figure:: images/upwind_z_5_3.png
+   :name: fig:upwind_hmvp_z
 
-   (a) Cell type contour to show the area of effect of the HMVP upwind
-   cavity parameterization in a horizontal plane at :math:`z=5` m.
-   Velocity magnitude contour with overlaying velocity vectors of (b)
-   initial velocity field and (c) final velocity field, in a horizontal
-   plane at :math:`z=5` m.
+   **HMVP upwind cavity** in a horizontal plane at :math:`z=5` m. (a)
+   Region of influence. (b) Initial velocity. (c) Final velocity.
 
-In order to choose between these three upwind models, the user needs to
-change the value of "upwindCavityFlag" in the XML file.
+Select among the three upwind models with ``upwindCavityFlag``:
 
 .. code:: xml
 
@@ -978,25 +867,22 @@ change the value of "upwindCavityFlag" in the XML file.
 Leeside Cavity and Far-Wake
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The far-wake and cavity parameterization described in
-:cite:`singh2005testing,singh2006testing` are a significant part of the
-building parameterizations. The one available in QES-Winds is based on
-the parameterization proposed by Röckle :cite:`rockle1990bestimmung` and
-later Kaplan and Dinar :cite:`kaplan1996lagrangian`. The Röckle
-parameterization defines two ellipsoids to represent the shape of the
-reversed flow cavity and the far-wake region. The reversed flow cavity
-extends to the along-wind cavity length (:math:`L_R`), which is
-calculated as:
+Leeside cavity and far-wake parameterizations
+:cite:`singh2005testing,singh2006testing` are central to building-
+resolving diagnostic wind models. QES-Winds uses the Röckle formulation
+:cite:`rockle1990bestimmung` as extended by Kaplan and Dinar
+:cite:`kaplan1996lagrangian`. Two ellipsoids define the reversed-flow
+cavity and the far wake. The cavity extends to the along-wind length
+:math:`L_R`:
 
 .. math::
 
    \frac{L_{R}}{H}=\frac{1.8 \frac{W}{H}}{\left(\frac{L}{H}\right)^{0.3}\left(1+0.24 \frac{W}{H}\right)},
    \label{eq:Lr}
 
-and wake is assumed to be approximately :math:`3` cavity lengths long
-(i.e., :math:`3L_R`). After calculating :math:`L_R`, the cavity length,
-:math:`d` in the stream-wise direction was defined by an ellipsoid shape
-using:
+and the wake is taken to be about three cavity lengths long
+(:math:`3L_R`). The local cavity length :math:`d` in the streamwise
+direction follows an ellipsoid:
 
 .. math::
 
@@ -1017,41 +903,26 @@ and in the wake region, the velocity field is estimated by:
    \frac{u(x, y, z)}{U(H)}=\left(1-\left(\frac{d}{x}\right)^{1.5}\right).
    \label{eq:wake}
 
-where :math:`L`, :math:`H` and :math:`W` are length, width and height of
-the building, receptively. :math:`u(x,y,z)` is the velocity at point
-:math:`(x,y,z)`, :math:`U(H)` is the reference velocity at height of the
-building and :math:`x` is the distance from the building in the
-stream-wise direction.
-
-Part (a) of the figure below show cell type contour to represent the
-area of effect of the Röckle wake parameterization in a vertical plane
-at :math:`y=100` m and a horizontal plane at :math:`z=5` m,
-respectively. The wake parameterization is applied to a rectangular
-building with the initial guess field is constructed using a single
-sensor with logarithmic profile. Parts (b) and (c) of the figures below
-indicate velocity magnitude contour with overlaying velocity vectors of
-initial (part (b)) and final (part(c)) velocity fields in a vertical
-plane at :math:`y=100` m and a horizontal plane at :math:`z=5` m,
-respectively.
+where :math:`L`, :math:`H`, and :math:`W` are the building length, height,
+and width, respectively; :math:`u(x,y,z)` is the local velocity;
+:math:`U(H)` is the reference speed at building height; and :math:`x` is
+the streamwise distance from the building. Example wake fields for a
+rectangular building with a logarithmic single-sensor initial guess are
+shown below.
 
 .. figure:: images/wake_y_100_1.png
+   :name: fig:wake_y
 
-   (a) Cell type contour to show the area of effect of the Röckle wake
-   parameterization in a vertical plane at :math:`y=100` m. Velocity
-   magnitude contour with overlaying velocity vectors of (b) initial
-   velocity field and (c) final velocity field, in a vertical plane at
-   :math:`y=100` m.
+   **Röckle wake** in a vertical plane at :math:`y=100` m. (a) Region of
+   influence. (b) Initial velocity. (c) Final velocity.
 
 .. figure:: images/wake_z_5_1.png
+   :name: fig:wake_z
 
-   (a) Cell type contour to show the area of effect of the Röckle wake
-   parameterization in a horizontal plane at :math:`z=5` m. Velocity
-   magnitude contour with overlaying velocity vectors of (b) initial
-   velocity field and (c) final velocity field, in a horizontal plane at
-   :math:`z=5` m.
+   **Röckle wake** in a horizontal plane at :math:`z=5` m. (a) Region of
+   influence. (b) Initial velocity. (c) Final velocity.
 
-In order to turn on the wake model, the user needs to change the value
-of "wakeFlag" in the XML file.
+Enable the wake model with ``wakeFlag``:
 
 .. code:: xml
 
@@ -1065,11 +936,9 @@ of "wakeFlag" in the XML file.
 Street Canyon
 ~~~~~~~~~~~~~
 
-The street canyon parameterization detailed in
-:cite:`singh2008evaluation` represents the effects of two buildings in
-close vicinity to each other, on the fluid flow. Röckle
-:cite:`rockle1990bestimmung` introduced velocity parameterizations for
-the stream-wise components as:
+The street-canyon parameterization :cite:`singh2008evaluation`
+represents interaction between two closely spaced buildings. Röckle
+:cite:`rockle1990bestimmung` prescribed the streamwise velocity as:
 
 .. math::
 
@@ -1083,49 +952,29 @@ and the vertical component as
    \frac{w(x, y, z)}{U(H)}=-\left|\frac{1}{2}\left(1-\frac{x_{\text {can }}}{0.5 S}\right)\right|\left(1-\frac{S-x_{\text {can }}}{0.5 S}\right).
    \label{eq:w_can}
 
-where :math:`S` is the spacing between two buildings and :math:`x_{can}`
-is the distance from the backwall of the upwind building.
+where :math:`S` is the spacing between the buildings and
+:math:`x_{\mathrm{can}}` is the distance from the leeward wall of the
+upwind building.
 
-In order to identify the criteria to determine the existence of a street
-canyon, Singh et al. :cite:`singh2008evaluation` utilized the cavity
-length, :math:`L_R`, for the upwind building. If :math:`S < L_R`, the
-street canyon parameterization is applied, otherwise, the upwind
-building is considered as an isolated building.
-
-Part (a) of the figures below show cell type contour to represent the
-area of effect of the street canyon parameterization in a vertical plane
-at :math:`y=100` m and a horizontal plane at :math:`z=5` m,
-respectively. The street canyon parameterization is applied to an area
-between two rectangular buildings. The upwind building is same as the
-one defined previously. The downwind building is a rectangular building
-with :math:`20` m as height, :math:`0` m as base height, :math:`20` m as
-length and width, closest corner to the origin located at :math:`90` m
-in :math:`x` and :math:`120` m in :math:`y` directions, and
-:math:`0^{\circ}` as rotation angle with respect to the North-South
-line. The initial guess field is constructed using a single sensor with
-logarithmic profile. Parts (b) and (c) of the figures below indicate
-velocity magnitude contour with overlaying velocity vectors of initial
-(part (b)) and final (part(c)) velocity fields in a vertical plane at
-:math:`y=100` m and a horizontal plane at :math:`z=5` m, respectively.
+Singh et al. :cite:`singh2008evaluation` apply the canyon model when
+:math:`S < L_R` for the upwind building; otherwise the upwind building is
+treated as isolated. The figures below show an example with two
+:math:`20` m cubes whose closest corners lie at :math:`(90,90)` m and
+:math:`(90,120)` m, initialized with a single logarithmic sensor.
 
 .. figure:: images/street_y_100_1.png
+   :name: fig:street_y
 
-   (a) Cell type contour to show the area of effect of the street canyon
-   parameterization in a vertical plane at :math:`y=100` m. Velocity
-   magnitude contour with overlaying velocity vectors of (b) initial
-   velocity field and (c) final velocity field, in a vertical plane at
-   :math:`y=100` m.
+   **Street canyon** in a vertical plane at :math:`y=100` m. (a) Region
+   of influence. (b) Initial velocity. (c) Final velocity.
 
 .. figure:: images/street_z_5_1.png
+   :name: fig:street_z
 
-   (a) Cell type contour to show the area of effect of the street canyon
-   parameterization in a horizontal plane at :math:`z=5` m. Velocity
-   magnitude contour with overlaying velocity vectors of (b) initial
-   velocity field and (c) final velocity field, in a horizontal plane at
-   :math:`z=5` m.
+   **Street canyon** in a horizontal plane at :math:`z=5` m. (a) Region
+   of influence. (b) Initial velocity. (c) Final velocity.
 
-To turn on the street canyon parameterization, the user needs to change
-the value of "streetCanyonFlag" in the XML file.
+Enable the street-canyon parameterization with ``streetCanyonFlag``:
 
 .. code:: xml
 
@@ -1139,16 +988,14 @@ the value of "streetCanyonFlag" in the XML file.
 Rooftop Recirculation
 ~~~~~~~~~~~~~~~~~~~~~
 
-The rooftop parameterization described in
-:cite:`bagal2004implementation,pol2006implementation`, captures the
-separation of the flow from the leading edge of the building. It first
-checks if the incident flow is in :math:`\pm15^{\circ}` of perpendicular
-to the front face. The parameterization then creates an ellipsoidal
-region above the building with height of :math:`H_c` (height of the
-vortex) and length of :math:`L_c` (length of the vortex). It applies a
-logarithmic profile in the whole vortex area and finally, reverses the
-velocity in region :math:`1`. Region :math:`1` is an ellipsoidal zone
-with the same length as the vortex and half of the height.
+The rooftop parameterization
+:cite:`bagal2004implementation,pol2006implementation` captures
+separation from the leading edge of a building. It is applied when the
+incident flow is within :math:`\pm15^{\circ}` of perpendicular to the
+front face. An ellipsoidal vortex of height :math:`H_c` and length
+:math:`L_c` is placed above the roof; a logarithmic profile is applied
+throughout that region, and the velocity is reversed in an inner
+ellipsoid (region 1) of the same length and half the height.
 
 .. math:: R=B_{\mathrm{s}}^{2 / 3} B_{l}^{1 / 3}
 
@@ -1162,34 +1009,19 @@ with the same length as the vortex and half of the height.
    H_{\mathrm{c}}=0.22 R
    \label{eq:Hc}
 
-where :math:`B_s` is the smaller of the height (:math:`H`) and the
-effective width (:math:`W_{eff}`) of the building, :math:`B_l` is the
-larger of :math:`H` and :math:`W_{eff}` , :math:`R` is the vortex size
-scaling factor.
-
-Part (a) of the figure below show cell type contour to represent the
-area of effect of the rooftop parameterization in a vertical plane at
-:math:`y=100` m. The rooftop parameterization is applied to a
-rectangular building with :math:`40` m as height, :math:`0` m as base
-height, :math:`40` m as length and width, closest corner to the origin
-located at :math:`90` m in :math:`x` and :math:`y` directions, and
-:math:`0^{\circ}` as rotation angle with respect to the North-South
-line. The initial guess field is constructed using a single sensor with
-logarithmic profile. Parts (b) and (c) of the figure below indicate
-velocity magnitude contour with overlaying velocity vectors of initial
-(part (b)) and final (part(c)) velocity fields in a vertical plane at
-:math:`y=100` m.
+where :math:`B_s` is the smaller of building height :math:`H` and
+effective width :math:`W_{\mathrm{eff}}`, :math:`B_l` is the larger of
+those lengths, and :math:`R` is the vortex size scaling factor. The
+figure below shows an example for a :math:`40` m cube with corner at
+:math:`(90,90)` m and a logarithmic single-sensor initial guess.
 
 .. figure:: images/rooftop_y_100_1.png
+   :name: fig:rooftop_y
 
-   (a) Cell type contour to show the area of effect of the rooftop
-   parameterization in a vertical plane at :math:`y=100` m. Velocity
-   magnitude contour with overlaying velocity vectors of (b) initial
-   velocity field and (c) final velocity field, in a vertical plane at
-   :math:`y=100` m.
+   **Rooftop recirculation** in a vertical plane at :math:`y=100` m.
+   (a) Region of influence. (b) Initial velocity. (c) Final velocity.
 
-To turn the parameterization on, the user needs to change the value of
-"rooftopFlag" in the XML file.
+Enable the parameterization with ``rooftopFlag``:
 
 .. code:: xml
 
@@ -1203,12 +1035,10 @@ To turn the parameterization on, the user needs to change the value of
 Sidewall Recirculation
 ~~~~~~~~~~~~~~~~~~~~~~
 
-The sidewall parameterization is designed to represent the effects of
-the edge of the building on the upwind field
-:cite:`hayati2017comprehensive`. It first checks if a face has an
-outward normal vector nominally (:math:`\pm 10^{\circ}`) perpendicular
-to the local wind vector. The important parameters controlling the
-sidewall vortex strength and geometry are:
+The sidewall parameterization represents edge effects along building
+flanks :cite:`hayati2017comprehensive`. It is applied when a face has an
+outward normal within :math:`\pm 10^{\circ}` of perpendicular to the
+local wind. The vortex geometry is controlled by:
 
 .. math:: R=B_{\mathrm{s}}^{2 / 3} B_{l}^{1 / 3}
 
@@ -1216,35 +1046,21 @@ sidewall vortex strength and geometry are:
 
 .. math:: W_{\mathrm{c}}=0.22 R
 
-where :math:`B_s` is the smaller of the height (:math:`H`) and the
-effective width (:math:`W_{eff}`) of the building, :math:`B_l` is the
-larger of :math:`H` and :math:`W_{eff}` , :math:`R` is the vortex size
-scaling factor, :math:`L_c` is the downwind length of the half-ellipse
-that defines the vortex recirculation region, and :math:`W_c` is the
-lateral width of the elliptical recirculation region. Within the
-recirculation zone, the velocity is reversed and scaled linearly from
-the reference wind speed near the wall to zero at the edge of the
-ellipse.
-
-Part (a) of the figure below show cell type contour to represent the
-area of effect of the sidewall parameterization in a horizontal plane at
-:math:`z=5` m. The rooftop parameterization is applied to a rectangular
-building with the initial guess field is constructed using a single
-sensor with logarithmic profile. Parts (b) and (c) of the figure below
-indicate velocity magnitude contour with overlaying velocity vectors of
-initial (part (b)) and final (part(c)) velocity fields in a horizontal
-plane at :math:`z=5` m.
+where :math:`B_s` and :math:`B_l` are the smaller and larger of
+:math:`H` and :math:`W_{\mathrm{eff}}`, :math:`R` is the vortex scaling
+factor, :math:`L_c` is the downwind half-ellipse length, and
+:math:`W_c` is the lateral ellipse width. Inside the recirculation zone,
+velocity is reversed and scaled linearly from the near-wall reference
+speed to zero at the ellipse edge. An example sidewall field is shown
+below.
 
 .. figure:: images/sidewall_z_5_1.png
+   :name: fig:sidewall_z
 
-   (a) Cell type contour to show the area of effect of the sidewall
-   parameterization in a horizontal plane at :math:`z=5` m. Velocity
-   magnitude contour with overlaying velocity vectors of (b) initial
-   velocity field and (c) final velocity field, in a horizontal plane at
-   :math:`z=5` m.
+   **Sidewall recirculation** in a horizontal plane at :math:`z=5` m.
+   (a) Region of influence. (b) Initial velocity. (c) Final velocity.
 
-In order to turn the algorithm on, the user needs to change the value of
-"sidewallFlag" in the XML file.
+Enable the algorithm with ``sidewallFlag``:
 
 .. code:: xml
 
@@ -1258,10 +1074,9 @@ In order to turn the algorithm on, the user needs to change the value of
 Street Intersection
 ~~~~~~~~~~~~~~~~~~~
 
-**This parameterization is in developpement**
+**This parameterization is under development.**
 
-In order to turn the parameterization on, the user needs to change the
-value of "streetIntersectionFlag" in the XML file.
+Enable it with ``streetIntersectionFlag``:
 
 .. code:: xml
 
@@ -1275,10 +1090,9 @@ value of "streetIntersectionFlag" in the XML file.
 High-rise Parameterization
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**This parameterization is in developpement**
+**This parameterization is under development.**
 
-In order to turn the parameterization on, the user needs to change the
-value of "highRiseFlag" in the XML file.
+Enable it with ``highRiseFlag``:
 
 .. code:: xml
 
