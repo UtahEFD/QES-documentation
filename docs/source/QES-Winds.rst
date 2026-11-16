@@ -324,6 +324,163 @@ Two options locate the QES-domain origin inside the DEM:
           <!-- ... -->
       </simulationParameters>
 
+Mesh Type (stair-step and cut-cell)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Solid structures (buildings and topography) act as impermeable obstacles
+and strongly influence the wind field. Faithfully representing their
+geometry on the Cartesian grid is therefore an important part of setting
+up a QES-Winds simulation. QES-Winds provides two meshing options,
+selected with ``meshTypeFlag`` under ``simulationParameters``:
+
+#. Stair-step (block) method (``meshTypeFlag = 0``, default): each cell
+   is classified as fully solid or fully fluid (air).
+#. Cut-cell method (``meshTypeFlag = 1``): cells may be partially
+   occupied by solid geometry. Face area fractions between 0 and 1 are
+   incorporated into the mass-consistent solver.
+
+The cut-cell method and the associated near-wall parameterization are
+described in detail in :cite:`bozorgmehr2025cutcell`.
+
+.. figure:: images/cutcell_vs_stairstep.png
+   :name: fig:cutcell_vs_stairstep
+   :width: 14cm
+
+   **Stair-step versus cut-cell geometry.** Two-dimensional schematic of
+   how each method represents a solid geometry on a Cartesian mesh.
+   (a) Stair-step simplifies the geometry to steps of fully solid or
+   fully air cells. (b) Cut-cell captures the actual geometry and
+   retains the true fluid–solid interface through face area fractions.
+
+Stair-step method
+^^^^^^^^^^^^^^^^^
+
+In the stair-step (or block-building) method, solid geometries are
+processed by classifying each cell as fully solid or fully air. Cells
+whose centers fall inside a solid are flagged as solid, and the solver
+boundary-condition coefficients (:math:`e`, :math:`f`, :math:`g`,
+:math:`h`, :math:`m`, and :math:`n` introduced in the Poisson / SOR
+section) take values of either 0 (solid face) or 1 (fluid face). This
+approach is simple, easy to implement, and computationally inexpensive,
+but as the grid size increases it misses a great amount of information
+about the geometry :cite:`bozorgmehr2025cutcell`.
+
+Cut-cell method
+^^^^^^^^^^^^^^^
+
+The cut-cell method is a higher-order geometry representation that
+allows cells to be part solid and part air, increasing the amount of
+geometry information retained in each cell
+:cite:`bozorgmehr2025cutcell`. For each cut face, QES-Winds constructs
+the polygon describing the solid portion of the face, reorders the
+vertices counter-clockwise, and computes an area fraction coefficient
+
+.. math::
+
+   A = S_{\mathrm{air}} / S_{\mathrm{face}},
+
+where :math:`S_{\mathrm{air}}` is the air (fluid) area of the face and
+:math:`S_{\mathrm{face}}` is the full face area. These area fraction
+coefficients are incorporated into the mass-consistent solver as the
+boundary-condition coefficients (:math:`e`, :math:`f`, :math:`g`,
+:math:`h`, :math:`m`, and :math:`n`). In the stair-step method the
+coefficients are either zero or one, while in the cut-cell method they
+may take any value between zero and one. The updated solver is therefore
+more general: the same formulation covers both geometry representations
+by changing only the coefficient values
+:cite:`bozorgmehr2025cutcell`.
+
+Building footprints from ESRI shapefiles (or rectangular buildings
+defined in the XML) are assumed to have vertical walls, so only the
+footprint polygon is intersected with the horizontal mesh. Terrain is
+treated as a continuous height field: DEM elevations are queried at cell
+corners, cut cells are identified where the terrain crosses a cell, and
+intersection points on each face are used to build the solid polygons.
+
+.. figure:: images/cutcell_face_fraction.png
+   :name: fig:cutcell_face_fraction
+   :width: 9cm
+
+   **Cut-face area fractions.** Solid vertices define the solid polygon
+   on a cell face (:math:`S_{\mathrm{solid}}`). The remaining air area
+   of the face is :math:`S_{\mathrm{air}}`, and the area fraction
+   coefficient is :math:`A = S_{\mathrm{air}}/S_{\mathrm{face}}`.
+
+Practical guidance:
+
+* Prefer the cut-cell method when sensors or regions of interest are
+  close to solid geometries, or when coarser grids must still retain
+  geometric detail.
+* For flow over complex terrain without terrain-specific
+  parameterizations, stair-step and cut-cell results are often similar
+  when sensors are far from the solid geometry (e.g., elevated
+  measurements over a gentle hill) :cite:`bozorgmehr2025cutcell`.
+* Cut-cell coefficient construction is more expensive than stair-step
+  classification. For multi-time-step runs on a fixed geometry, the
+  coefficients can be written once and reread (see below).
+
+Select the meshing scheme with ``meshTypeFlag``:
+
+.. code:: xml
+
+   <simulationParameters>
+       ...
+       <!-- Type of meshing scheme (0-Stair step (original QES) (default), 1-Cut-cell method) -->
+       <meshTypeFlag> 1 </meshTypeFlag>
+       ...
+   </simulationParameters>
+
+Reading solver coefficients from file
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+By default (``readCoefficientsFlag = 0``), QES-Winds computes the solver
+face coefficients during geometry processing. For cut-cell meshes this
+step can dominate setup cost. When the geometry is fixed across many
+time increments, coefficients may be computed once, stored in a NetCDF
+file, and reread on subsequent runs.
+
+.. code:: xml
+
+   <simulationParameters>
+       ...
+       <!-- Reading solver coefficients flag (0-calculate coefficients (default), 1-read coefficients from the file) -->
+       <readCoefficientsFlag> 0 </readCoefficientsFlag>
+       <!-- Address to coefficients file location (used when readCoefficientsFlag = 1) -->
+       <!-- <COEFF>path/to/coefficients.nc</COEFF> -->
+       ...
+   </simulationParameters>
+
+Near-wall (log-law) parameterization
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+QES-Winds ensures conservation of mass for the final velocity field, but
+conservation of momentum is not enforced. Without additional near-
+surface treatment, the resulting mass-consistent field can produce large
+and unrealistic near-surface velocity gradients and surface-stress
+estimates. A near-wall parameterization based on the logarithmic law
+corrects the tangential velocity in the first fluid cell using the
+tangential velocity in the second wall-normal cell and the aerodynamic
+roughness length :math:`z_0` :cite:`bozorgmehr2025cutcell`.
+
+When ``logLawFlag`` is set to 1, QES-Winds solves the mass-consistent
+system, applies the wall log-law boundary condition to the resulting
+field, and uses that corrected field as the basis for the near-wall
+velocities. This is the first terrain-oriented empirical parameterization
+available in QES-Winds; building wake, canyon, and related
+parameterizations remain controlled separately under
+``buildingsParams``.
+
+Enable the parameterization with ``logLawFlag``:
+
+.. code:: xml
+
+   <simulationParameters>
+       ...
+       <!-- Log Law flag to apply the log law (0-off (default), 1-on) -->
+       <logLawFlag> 1 </logLawFlag>
+       ...
+   </simulationParameters>
+
 Initial Wind Field (metParams)
 ------------------------------
 
