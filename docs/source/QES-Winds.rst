@@ -146,6 +146,10 @@ element maps to a model section described below (except
            <!-- HERE COMES THE MET PARAMETERS -->
        </metParams>
 
+       <hrrrInput>
+           <!-- HERE COMES THE HRRR DOWNSCALING PARAMETERS (OPTIONAL) -->
+       </hrrrInput>
+
        <buildingsParams>
            <!-- HERE COMES THE BUILDING PARAMETERS -->
        </buildingsParams>
@@ -806,6 +810,263 @@ profiles are available:
           <direction> 337.649 </direction>
           <direction> 344.273 </direction>
       </timeSeries>
+
+HRRR Downscaling (hrrrInput)
+----------------------------
+
+Real-time, high-resolution near-surface wind fields are needed for
+applications such as urban air quality, agricultural dispersion, and
+wildfire-spread modeling, but full dynamic downscaling at microscale
+resolution remains expensive over large domains. QES-Winds can
+downscale mesoscale numerical weather prediction (NWP) fields by using
+them to construct the initial wind field on a finer DEM-based mesh and
+then applying the mass-consistent solver.
+
+The High-Resolution Rapid Refresh (HRRR) model provides hourly CONUS
+analyses and forecasts at approximately :math:`3` km horizontal
+resolution. Through the optional ``hrrrInput`` block, QES-Winds reads a
+preprocessed HRRR NetCDF file, locates HRRR grid points inside the QES-Winds
+domain, builds vertical profiles at those points, interpolates them onto
+the finer QES-Winds mesh (with a terrain-following treatment in the surface
+layer), optionally applies atmospheric-stability corrections, and solves
+for a divergence-free wind field. An evaluation of this workflow over
+complex terrain is presented in :cite:`bozorgmehr2025hrrr`.
+
+.. figure:: images/hrrr_downscaling_workflow.png
+   :name: fig:hrrr_workflow
+   :width: 17cm
+
+   **HRRR-to-QES-Winds downscaling workflow.** Preprocess HRRR fields to
+   NetCDF, define a UTM-aligned QES-Winds domain with a DEM, interpolate HRRR
+   profiles onto the QES-Winds mesh, and apply the mass-consistent solver.
+
+Required inputs
+~~~~~~~~~~~~~~~
+
+A typical HRRR-driven setup needs:
+
+#. A Digital Elevation Model (``DEM``) providing the terrain height
+   field for the QES-Winds domain.
+#. A UTM-consistent domain origin (``UTMx``, ``UTMy``, ``UTMZone``, and
+   related flags under ``simulationParameters``). HRRR
+   latitude/longitude points are converted to UTM so that points falling
+   inside the QES-Winds domain can be selected for initialization.
+#. A preprocessed HRRR NetCDF file pointed to by ``HRRRFile``.
+#. A number of time increments (``totalTimeIncrements``) consistent with
+   the HRRR times retained in that file (or ``0`` to let QES-Winds decide from
+   the available inputs).
+
+When ``hrrrInput`` is present, QES-Winds creates virtual sensors from
+the HRRR points inside the domain. Explicit ``sensor`` entries under
+``metParams`` are then not required for the HRRR-driven initialization.
+For complex terrain, cut-cell geometry representation can be requested
+with ``meshTypeFlag = 1`` so that terrain is represented with partial
+cells rather than a pure stair-step surface.
+
+HRRR NetCDF fields
+^^^^^^^^^^^^^^^^^^
+
+QES-Winds expects a NetCDF product in which HRRR variables have already
+been extracted and renamed to a fixed set of names. At minimum the file
+provides coordinates (``time``, ``x``, ``y``, ``latitude``,
+``longitude``) and the fields used to build near-surface profiles and
+optional stability information, including:
+
+* ``UGRD_10maboveground``, ``VGRD_10maboveground`` — 10 m wind components
+* ``SFCR_surface`` — surface roughness length
+* ``DSWRF_surface``, ``TCDC_entireatmosphere`` — shortwave radiation and
+  total cloud cover (Pasquill–Gifford pathway)
+* ``SHTFL_surface``, ``FRICV_surface``, ``TMP_surface`` — sensible heat
+  flux, friction velocity, and surface temperature (Obukhov-length
+  pathway)
+* ``HPBL_surface`` — planetary boundary-layer height
+* ``UGRD_925mb`` / ``VGRD_925mb``, ``UGRD_850mb`` / ``VGRD_850mb``, and
+  ``UGRD_700mb`` / ``VGRD_700mb`` — winds used to construct the profile
+  above the surface layer
+
+.. note::
+
+   QES-Winds does not ingest raw HRRR GRIB2 files directly. The
+   preprocessing step that builds the NetCDF file is performed outside
+   the solver. HRRR winds are stored as grid-relative components on the
+   Lambert conformal conic HRRR grid. Before use in QES-Winds they are
+   first rotated to earth-relative (true-north) components and then
+   rotated into the local UTM grid-east / grid-north orientation used by
+   the QES-Winds domain :cite:`bozorgmehr2025hrrr`.
+
+Interpolation schemes
+~~~~~~~~~~~~~~~~~~~~~
+
+HRRR provides vertical wind information at approximately :math:`3` km
+spacing. On a finer QES-Winds mesh, those HRRR-point profiles must be
+interpolated horizontally to construct the initial wind field. Three
+horizontal initialization methods are available through
+``interpolationScheme``. All three operate on the HRRR-derived profiles
+and use a terrain-following modification in the atmospheric surface
+layer so that contributing profiles are sampled at a common height above
+local ground before being interpolated horizontally
+:cite:`bozorgmehr2025hrrr`.
+
+Barnes interpolation (``interpolationScheme = 0``, default)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+QES-Winds uses a modified two-dimensional Barnes scheme
+:cite:`koch1983interactive` to blend HRRR-point profiles onto each
+horizontal level of the QES-Winds mesh. The method is the same family of
+interpolation already used for multiple meteorological sensors under
+``metParams``, extended with the terrain-following sampling described
+below. For simulations with a large number of HRRR points (sensors) and
+a large computational domain, the Barnes scheme becomes computationally
+expensive and time-consuming.
+
+.. figure:: images/hrrr_barnes_schematic.png
+   :name: fig:hrrr_barnes
+   :width: 14cm
+
+   **Barnes interpolation schematic.** A QES-Winds cell (black square)
+   and nearby HRRR points (orange) are shown with dashed HRRR grid
+   lines. Blue segments illustrate distances :math:`d` from selected
+   HRRR points to the QES-Winds cell center; weights decrease with
+   :math:`d` :cite:`bozorgmehr2025hrrr`.
+
+Nearest HRRR point (``interpolationScheme = 1``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+No horizontal interpolation is applied. Each QES-Winds column inherits the
+vertical profile of the nearest HRRR point (after terrain-following
+vertical adjustment). The method is fast and useful for isolating the
+effect of interpolation, but the resulting initial field is spatially
+discontinuous where neighboring QES-Winds columns switch from one nearest
+HRRR point to another.
+
+Bilinear interpolation (``interpolationScheme = 2``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Bilinear interpolation reconstructs the horizontal wind at each QES-Winds
+location from the four surrounding HRRR points. Only those four
+neighbors enter the calculation, so the method is much faster than
+Barnes interpolation when many HRRR points are present, while remaining
+spatially smooth. Intermediate points :math:`R_1` and :math:`R_2` are
+formed along the HRRR-cell edges that bracket the QES-Winds target in
+:math:`x`, after which the wind is interpolated in :math:`y` between
+:math:`R_1` and :math:`R_2` :cite:`bozorgmehr2025hrrr`.
+
+.. figure:: images/hrrr_bilinear_schematic.png
+   :name: fig:hrrr_bilinear
+   :width: 14cm
+
+   **Bilinear interpolation schematic.** A QES-Winds cell (black) lies
+   inside a tilted HRRR cell defined by four surrounding HRRR points
+   (orange). Intermediate points :math:`R_1` and :math:`R_2` (blue) are
+   used to interpolate the initial wind components to the QES-Winds target
+   :cite:`bozorgmehr2025hrrr`.
+
+Terrain-following modification
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Conventional horizontal interpolation at a fixed absolute elevation can
+sample contributing HRRR profiles at very different heights above local
+ground when terrain varies between the HRRR mesh and the QES-Winds DEM. When
+HRRR terrain lies below the target, fixed-elevation sampling can draw
+from too high in the HRRR profiles; when HRRR terrain lies above the
+target, the fixed elevation may fall below the HRRR terrain and yield
+zero contributing velocity. The terrain-following modification evaluates
+contributing profiles at a common height above local ground within the
+estimated atmospheric surface layer and only reverts to fixed-elevation
+interpolation above that layer :cite:`bozorgmehr2025hrrr`.
+
+.. figure:: images/hrrr_terrain_following.png
+   :name: fig:hrrr_terrain_following
+   :width: 17cm
+
+   **Fixed-elevation versus terrain-following sampling** for a target
+   cell at a fixed height AGL. (a, c) Fixed-elevation interpolation when
+   HRRR terrain is below or above the target. (b, d) Terrain-following
+   interpolation using a common AGL height. Orange and blue denote HRRR
+   and target-cell profiles; black, purple, and green mark the fixed
+   elevation, AGL sampling plane, and atmospheric-surface-layer top
+   (schematic; not to scale) :cite:`bozorgmehr2025hrrr`.
+
+Atmospheric stability
+~~~~~~~~~~~~~~~~~~~~~
+
+By default, HRRR-driven profiles are constructed without stability
+corrections (neutral logarithmic profiles; ``stabilityClasses = 0``).
+Two optional pathways add non-neutral effects through the stability
+correction function :math:`\psi` in the logarithmic wind profile.
+
+Pasquill–Gifford classes (``stabilityClasses = 1``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+QES-Winds estimates a Pasquill–Gifford stability class at each HRRR
+point from near-surface wind speed together with daytime insolation
+(``DSWRF_surface``) or nighttime cloud cover
+(``TCDC_entireatmosphere``). The class is mapped to an Obukhov length
+:math:`L`, which then enters the stability-corrected logarithmic
+profile :cite:`bozorgmehr2025hrrr`.
+
+Monin–Obukhov length from surface fluxes (``stabilityClasses = 2``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Alternatively, :math:`L` is computed directly from HRRR surface fluxes
+and related fields (sensible heat flux, friction velocity, and surface
+temperature). This pathway bypasses the categorical Pasquill–Gifford
+tables when the required flux fields are available in the NetCDF file.
+
+XML setup
+~~~~~~~~~
+
+The HRRR block is defined at the top level of the QES-Winds XML file
+(sibling to ``metParams`` and ``simulationParameters``). An example
+configuration is:
+
+.. code:: xml
+
+   <QESWindsParameters>
+       <simulationParameters>
+           <DEM>../../scratch/Yakima_valley_mod.tif</DEM>
+           <domain>700 800 320</domain>
+           <cellSize>100.0 100.0 5.0</cellSize>
+           <totalTimeIncrements>247</totalTimeIncrements>
+           <meshTypeFlag>1</meshTypeFlag>
+           <UTMx>658000</UTMx>
+           <UTMy>5110000</UTMy>
+           <UTMZone>10</UTMZone>
+           <!-- ... -->
+       </simulationParameters>
+
+       <metParams>
+           <z0_domain_flag>0</z0_domain_flag>
+           <!-- Sensors are created automatically from HRRR points when hrrrInput is present -->
+       </metParams>
+
+       <hrrrInput>
+           <!-- Path to the preprocessed HRRR NetCDF file -->
+           <HRRRFile>../../scratch/Sep_2020_3.nc</HRRRFile>
+           <!-- Interpolation scheme for initial guess field
+                (0-Barnes Scheme (default), 1-Nearest site, 2-Bilinear interpolation) -->
+           <interpolationScheme>2</interpolationScheme>
+           <!-- Defining method for stability classes
+                (0-No stability (default), 1-Pasquill-Gifford classes,
+                 2-Monin-Obukhov length (using surface fluxes)) -->
+           <stabilityClasses>0</stabilityClasses>
+       </hrrrInput>
+   </QESWindsParameters>
+
+Recommended practice
+~~~~~~~~~~~~~~~~~~~~
+
+* Provide a DEM that captures the terrain features of interest for the
+  QES-Winds domain; the DEM resolution need not equal the QES-Winds mesh spacing.
+* Prefer ``interpolationScheme = 2`` (bilinear) when many HRRR points
+  fall inside the domain, because only four neighbors are used at each
+  target location.
+* Use ``stabilityClasses`` to select neutral profiles or one of the
+  optional stability pathways as appropriate for the application.
+* For complex terrain, request cut-cell geometry with
+  ``meshTypeFlag = 1``.
+* For theory, interpolation details, and evaluation against tower
+  observations, see :cite:`bozorgmehr2025hrrr`.
 
 Building Parameters (buildingsParams)
 -------------------------------------
